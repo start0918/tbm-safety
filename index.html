@@ -78,7 +78,7 @@
   .x:hover { background: #f1f3f5; color: var(--text2); }
 
   /* 작업방식 선택 버튼 (행 오른쪽) */
-  .pill { border: 1px solid var(--danger); background: var(--surface); color: var(--danger); border-radius: 8px;
+  .pill { border: 1px solid var(--border-strong); background: var(--surface); color: var(--text2); border-radius: 8px;
           padding: 7px 12px; font-size: 14px; font-weight: 600; white-space: nowrap; }
   .pill.tone-off, .pill.tone-live { border-color: transparent; }
 
@@ -153,7 +153,16 @@
   .group.open .group-toggle .chev { transform: rotate(90deg); color: var(--primary); }
   .group-body { border: 1px solid var(--primary); border-top: 0; border-radius: 0 0 var(--radius) var(--radius); padding: 12px; background: #f7f9fc; }
   .group-body .case:last-child { margin-bottom: 0; }
-  .results-hint { font-size: 13.5px; color: var(--text3); margin: -6px 2px 12px; }
+  .results-hint { font-size: 13.5px; color: var(--text3); margin: 0 2px 10px; }
+  /* 오늘 TBM 추천 사례 */
+  .top-pick { background: var(--primary-soft); border: 1px solid var(--primary); border-radius: var(--radius); padding: 14px 12px 12px; margin-bottom: 18px; }
+  .top-pick .tp-head { margin: 0 4px 12px; }
+  .top-pick h2 { margin: 0; font-size: 17px; font-weight: 800; color: var(--primary-dark); }
+  .top-pick p { margin: 2px 0 0; font-size: 13px; color: var(--text2); }
+  .top-pick .case:last-child { margin-bottom: 0; }
+  .divider { margin: 22px 2px 10px; padding-top: 14px; border-top: 1px solid var(--border-strong); }
+  .divider b { display: block; font-size: 15px; color: var(--text2); }
+  .divider span { font-size: 13px; color: var(--text3); }
   .case { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px;
           margin-bottom: 8px; width: 100%; text-align: left; display: block; transition: border-color .15s, box-shadow .15s; }
   .case:hover { border-color: var(--border-strong); box-shadow: 0 2px 8px rgba(17,24,39,.06); }
@@ -291,7 +300,6 @@
   <!-- ===== 3페이지: 재해사례 ===== -->
   <div id="resultView" class="hidden">
     <div class="summary-line" id="resultSummary"></div>
-    <p class="results-hint">보고 싶은 항목을 누르면 재해사례가 펼쳐집니다.</p>
     <div id="results"></div>
   </div>
 </main>
@@ -337,7 +345,7 @@
 </div>
 
 <script src="data.js?v=b47c54f8"></script>
-<script src="cases.js?v=12ed49d9"></script>  <!-- 실제 사례 (샘플로 보려면 cases.sample.js) -->
+<script src="cases.js?v=85c0fabf"></script>  <!-- 실제 사례 (샘플로 보려면 cases.sample.js) -->
 <script>
 // ---------------------------------------------------------------
 // 데이터 준비 (data.js를 한 번만 읽어 화면에서 쓰기 좋은 모양으로 정리)
@@ -363,6 +371,7 @@ const ALL_CASES = CASES.map(c => ({
   equip: c.equip || [],
   method: METHOD[c.method] ? c.method : null,      // 모르는 값·빈 값은 "방식 무관"
   fatal: c.result === "사망",
+  similar: !!c.similar,                                // 전기공사는 아니지만 위험이 같은 유사 공종 (하수관로 등)
   type: escapeHTML(c.type || ""),
   title: escapeHTML(c.title || ""),
   brief: escapeHTML(c.brief ?? c.summary ?? ""),      // 한 줄 요약 (샘플은 summary 사용)
@@ -385,6 +394,8 @@ const groupBy = field => {
 };
 const CASES_BY_TASK = groupBy("tasks");
 const CASES_BY_EQUIP = groupBy("equip");
+// 작업내용 고를 때 사례 수를 미리 알려준다 ("(13건)", 없으면 "(사례 없음)")
+const taskCountLabel = k => CASES_BY_TASK[k]?.length ? `(${CASES_BY_TASK[k].length}건)` : "(사례 없음)";
 
 // ---------------------------------------------------------------
 // 상태
@@ -423,7 +434,7 @@ function save() {
 const showDate = () => $("today").textContent = new Date().toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short" });
 showDate();
 $("sampleNotice").classList.toggle("hidden", !DATA_INFO.sample);
-$("methodDesc").textContent = `작업별로 ${METHODS.map(m => m.label).join(" 또는 ")}을 선택하세요.`;
+$("methodDesc").textContent = `선택 사항이에요. ${METHODS.map(m => m.label).join(" 또는 ")}을 고르면 같은 방식의 사례를 먼저 보여줍니다.`;
 
 // ---------------------------------------------------------------
 // 화면 조각 (여러 곳에서 같이 쓰는 마크업)
@@ -492,7 +503,7 @@ function openTaskSheet() {
       <div class="field">
         <label for="taskSel">작업내용</label>
         <select id="taskSel" ${c ? "" : "disabled"}>
-          ${c ? optionsHTML(c.tasks.map(t => [t.key, t.name]), draft, "작업내용을 선택하세요") : `<option value="">먼저 구분을 선택하세요</option>`}
+          ${c ? optionsHTML(c.tasks.map(t => [t.key, `${t.name} ${taskCountLabel(t.key)}`]), draft, "작업내용을 선택하세요") : `<option value="">먼저 구분을 선택하세요</option>`}
         </select>
       </div>
       <p class="list-title">추가한 작업내용 ${draft.length}개</p>
@@ -527,11 +538,11 @@ function openMethodSheet(key) {          // key가 null이면 모든 작업에 �
     title: one ? TASKS[key].name : "작업방식 한 번에 선택",
     sub: one ? TASKS[key].cat : `선택한 작업 ${selected.length}개에 모두 적용`,
     onOk: () => {
-      const m = $("methodSel").value;
+      const m = $("methodSel").value || null;          // 빈 값 = 선택 안 함 (해당 없음·모름)
       if (!one) selected.forEach(s => s.method = m);
       else {
         one.method = m;
-        if ($("applyRest")?.checked) selected.forEach(s => { if (!s.method) s.method = m; });
+        if (m && $("applyRest")?.checked) selected.forEach(s => { if (!s.method) s.method = m; });
       }
       save(); renderMethod();
     },
@@ -539,13 +550,12 @@ function openMethodSheet(key) {          // key가 null이면 모든 작업에 �
   $("sBody").innerHTML = `<div class="field">
       <label for="methodSel">작업방식</label>
       <select id="methodSel">
-        <option value="">작업방식을 선택하세요</option>
+        <option value="">선택 안 함 (해당 없음·모름)</option>
         ${METHODS.map(m => `<option value="${m.key}" ${cur === m.key ? "selected" : ""}>${m.label}</option>`).join("")}
       </select>
     </div>
     ${one && others ? `<label class="apply-all"><input type="checkbox" id="applyRest" checked> 아직 고르지 않은 작업 ${others}개에도 같이 적용</label>` : ""}`;
-  setFoot("확인", !cur);
-  $("sBody").onchange = e => { if (e.target.id === "methodSel") setFoot("확인", !e.target.value); };
+  setFoot("확인");
 }
 
 // ---------------------------------------------------------------
@@ -614,10 +624,8 @@ $("taskList").addEventListener("click", e => {
 // ---------------------------------------------------------------
 function renderMethod() {
   $("methodList").innerHTML = listOrEmpty(selected.map(s => rowHTML(taskNameHTML(s.key),
-    `<button class="pill ${toneClass(s.method)}" data-method="${s.key}">${s.method ? METHOD[s.method].label : "선택하기"} ▾</button>`)), "");
-  const missing = selected.filter(s => !s.method).length;
-  $("methodHint").textContent = missing ? `작업방식을 고르지 않은 작업이 ${missing}개 있어요.` : "작업방식이 같은 사례를 먼저 보여줍니다.";
-  $("methodHint").classList.toggle("warn", missing > 0);
+    `<button class="pill ${toneClass(s.method)}" data-method="${s.key}">${s.method ? METHOD[s.method].label : "선택 안 함"} ▾</button>`)), "");
+  $("methodHint").textContent = selected.some(s => s.method) ? "작업방식이 같은 사례를 먼저 보여줍니다." : "";
 
   const names = equipSel.map(k => isCustom(k) ? `기타: ${equipEtc}` : EQUIP[k].name);
   $("equipList").innerHTML = names.length
@@ -628,8 +636,8 @@ function renderMethod() {
     : equipTouched ? "선택한 장비 관련 사례도 함께 보여줍니다."
     : "작업내용에 맞춰 자주 쓰는 장비를 미리 골라 두었어요. 오늘 현장에 맞게 바꿔 주세요.";
 
-  $("searchBtn").disabled = missing > 0;
-  $("searchBtn").textContent = missing ? "작업방식을 모두 골라 주세요" : "재해사례 보기 ▶";
+  $("searchBtn").disabled = false;
+  $("searchBtn").textContent = "재해사례 보기 ▶";
 }
 $("methodList").addEventListener("click", e => {
   const b = e.target.closest("[data-method]"); if (b) openMethodSheet(b.dataset.method);
@@ -678,6 +686,7 @@ function badgesHTML(c, method) {
   return [
     `<span class="badge type">${c.type}</span>`,
     c.fatal ? `<span class="badge dead">사망</span>` : "",
+    c.similar ? `<span class="badge">유사 공종</span>` : "",
     c.method && c.method === method ? `<span class="badge ok">✓ ${METHOD[c.method].label} 일치</span>`
       : c.method ? `<span class="badge ${toneClass(c.method)}">${METHOD[c.method].label}</span>` : "",
     ...c.equip.filter(k => equipSel.includes(k)).map(k => `<span class="badge eq">장비: ${EQUIP[k].name}</span>`),
@@ -685,7 +694,7 @@ function badgesHTML(c, method) {
   ].join("");
 }
 
-const caseCard = (c, method, idx) => `<button class="case" data-idx="${idx}">
+const caseCard = (c, method, set, idx) => `<button class="case" data-set="${set}" data-idx="${idx}">
     <div class="badges">${badgesHTML(c, method)}</div>
     <div class="t">${c.title}</div>
     ${c.brief ? `<div class="s">${c.brief}</div>` : ""}
@@ -714,29 +723,59 @@ function showResults() {
     const t = TASKS[s.key];
     const mine = (CASES_BY_TASK[s.key] || []).filter(c => best.get(c.id).idx === idx);
     return {
-      title: t.name, sub: `${t.cat} <span class="badge ${toneClass(s.method)}">${METHOD[s.method].label}</span>`,
+      kind: "task",
+      title: t.name, sub: `${t.cat}${s.method ? ` <span class="badge ${toneClass(s.method)}">${METHOD[s.method].label}</span>` : ""}`,
       label: `${t.cat} · ${t.name}`, method: s.method, cases: sortBy(mine, s.method),
-      empty: "이 작업내용의 사례는 다른 작업 쪽에 함께 보여드렸거나, 아직 등록된 사례가 없습니다.",
+      empty: CASES_BY_TASK[s.key]?.length ? "이 작업의 사례는 위의 다른 작업 쪽에 함께 보여드렸어요."
+        : "아직 등록된 사례가 없어요. 오늘의 추천 사례와 장비 사례를 참고해 주세요.",
     };
   });
   // 장비 관련 사례는 위 작업에서 보여주지 않은 것만
   const take = (list = []) => sortBy(list.filter(c => !used.has(c.id)), null).map(c => (used.add(c.id), c));
   equipSel.filter(k => !isCustom(k)).forEach(k => {
     const cases = take(CASES_BY_EQUIP[k]);
-    if (cases.length) groups.push({ title: EQUIP[k].name, sub: "장비 관련 사례", label: `장비 · ${EQUIP[k].name}`, method: null, cases });
+    if (cases.length) groups.push({ kind: "equip", title: EQUIP[k].name, sub: "같은 장비로 일어난 사고", label: `장비 · ${EQUIP[k].name}`, method: null, cases });
   });
   if (equipSel.some(isCustom) && equipEtc) {
-    groups.push({ title: escapeHTML(equipEtc), sub: "기타 장비 (직접 입력)", cases: [], noCount: true,
+    groups.push({ kind: "equip", title: escapeHTML(equipEtc), sub: "기타 장비 (직접 입력)", cases: [], noCount: true,
                   empty: "직접 입력한 장비의 재해사례 검색은 아직 준비 중입니다." });
   }
 
   groups.forEach(g => { g.shown = Math.min(PAGE, g.cases.length); g.open = false; g.stats = groupStats(g.cases); });
   resultGroups = groups;
+  topPicks = pickTop(groups);
   renderResults();
   go(3);
 }
+// 오늘 TBM 추천: 작업마다 돌아가며 1건씩, 재해유형이 겹치지 않게 최대 3건 (작업 사례가 모자라면 장비 사례로 채움)
+// 각 항목의 사례는 이미 "작업방식 맞는 것 → 최근 사고" 순이고, 유사 공종(하수관로 등)은 전기공사 사례 뒤로 보낸다
+function pickTop(groups, n = 3) {
+  const picks = [], ids = new Set(), types = new Set();
+  // once: 항목마다 1건씩만 (첫 바퀴) / ok: 넣어도 되는 사례 조건
+  const fill = (gs, { once = false, ok = () => true } = {}) => {
+    const queues = gs.filter(g => g.cases.length)
+      .map(g => ({ g, q: [...g.cases.filter(c => !c.similar), ...g.cases.filter(c => c.similar)] }));
+    do {
+      for (const x of queues) {
+        x.q = x.q.filter(c => !ids.has(c.id) && ok(c));
+        if (picks.length >= n || !x.q.length) continue;
+        const c = x.q.slice(0, 5).find(c => !types.has(c.type)) || x.q[0];   // 앞쪽(최근) 5건 안에서 다른 유형 우선
+        picks.push({ c, label: x.g.label, method: x.g.method });
+        ids.add(c.id); types.add(c.type);
+      }
+    } while (!once && picks.length < n && queues.some(x => x.q.length));
+  };
+  const tasks = groups.filter(g => g.kind === "task");
+  fill(tasks, { once: true });              // 작업마다 1건씩 (사례가 유사 공종뿐인 작업도 1건은)
+  fill(tasks, { ok: c => !c.similar });     // 남은 자리는 전기공사 사례로
+  fill(tasks);                              // 그래도 모자라면 유사 공종
+  fill(groups.filter(g => g.kind === "equip"));
+  return picks;
+}
 // 그룹마다 보여주는 사례만 화면과 크게 보기 목록에 넣는다
 let resultGroups = [];
+let topPicks = [];                       // 오늘 TBM 추천 사례 [{ c, label, method }]
+const viewSets = { top: [], opened: [] }; // 크게 보기로 넘겨 볼 목록: 추천 사례 / 펼친 항목의 사례
 // 항목 요약: 사망 건수 + 많이 일어난 재해유형 3개
 function groupStats(cases) {
   const dead = cases.filter(c => c.fatal).length;
@@ -748,11 +787,20 @@ function groupStats(cases) {
 }
 function renderResults() {
   const groups = resultGroups;
-  // 크게 보기: 펼친 항목의 사례만 (아무것도 안 펼쳤으면 모든 항목의 앞쪽 사례)
+  // 크게 보기: 펼친 항목이 있으면 그 사례들, 없으면 오늘의 추천 사례
   const opened = groups.filter(g => g.open);
-  viewList = (opened.length ? opened : groups).flatMap(g => g.cases.slice(0, g.shown).map(c => ({ c, label: g.label, method: g.method })));
+  viewSets.top = topPicks;
+  viewSets.opened = opened.flatMap(g => g.cases.slice(0, g.shown).map(c => ({ c, label: g.label, method: g.method })));
   let idx = 0;
-  $("results").innerHTML = groups.map((g, gi) => `<div class="group${g.open ? " open" : ""}" id="group-${gi}">
+  const firstEquip = groups.findIndex(g => g.kind === "equip");
+  const topHTML = topPicks.length ? `<section class="top-pick">
+      <div class="tp-head"><h2>오늘 TBM 추천 사례 ${topPicks.length}건</h2>
+        <p>작업마다 최근 사고를 유형이 겹치지 않게 골랐어요. 아래 버튼으로 바로 크게 보며 공유하세요.</p></div>
+      ${topPicks.map((p, i) => caseCard(p.c, p.method, "top", i)).join("")}
+    </section>` : "";
+  $("results").innerHTML = topHTML + `<p class="results-hint">항목을 누르면 재해사례가 더 펼쳐집니다.</p>` + groups.map((g, gi) => `
+    ${gi === firstEquip ? `<div class="divider"><b>장비 관련 사례 (참고)</b><span>오늘 작업과 상관없이 같은 장비로 일어난 사고예요.</span></div>` : ""}
+    <div class="group${g.open ? " open" : ""}" id="group-${gi}">
       <button class="group-toggle" data-toggle="${gi}" ${g.cases.length ? "" : "disabled"} aria-expanded="${g.open}">
         <div class="gt-main">
           <h3>${g.title}</h3><p>${g.sub}</p>
@@ -762,14 +810,17 @@ function renderResults() {
         ${g.cases.length ? `<span class="chev">›</span>` : ""}
       </button>
       ${g.open ? `<div class="group-body">
-        ${g.cases.slice(0, g.shown).map(c => caseCard(c, g.method, idx++)).join("")}
+        ${g.cases.slice(0, g.shown).map(c => caseCard(c, g.method, "opened", idx++)).join("")}
         ${g.cases.length > g.shown ? `<button class="more-btn" data-more="${gi}">더 보기 (${Math.min(PAGE, g.cases.length - g.shown)}건 더 · 남은 ${g.cases.length - g.shown}건)</button>` : ""}
       </div>` : ""}
     </div>`).join("");
-  const total = groups.reduce((n, g) => n + g.cases.length, 0);
-  $("resultSummary").innerHTML = `<span>작업 <b>${selected.length}</b>개</span><span>장비 <b>${equipSel.filter(k => !isCustom(k)).length}</b>개${equipSel.some(isCustom) ? " + 기타" : ""}</span><span>관련 재해사례 <b>${total}</b>건</span>`;
-  $("showAllBtn").disabled = !viewList.length;
-  $("showAllBtn").textContent = opened.length ? `펼친 항목 크게 보기 (${viewList.length}건) ▶` : "TBM 크게 보기 ▶";
+  const total = kind => groups.filter(g => g.kind === kind).reduce((n, g) => n + g.cases.length, 0);
+  $("resultSummary").innerHTML = `<span>작업 <b>${selected.length}</b>개 · 사례 <b>${total("task")}</b>건</span>`
+    + `<span>장비 <b>${equipSel.filter(k => !isCustom(k)).length}</b>개${equipSel.some(isCustom) ? " + 기타" : ""} · 사례 <b>${total("equip")}</b>건</span>`;
+  const set = opened.length ? "opened" : "top";
+  $("showAllBtn").disabled = !viewSets[set].length;
+  $("showAllBtn").textContent = opened.length ? `펼친 항목 크게 보기 (${viewSets.opened.length}건) ▶` : topPicks.length ? `추천 ${topPicks.length}건 크게 보기 ▶` : "보여줄 사례가 없어요";
+  $("showAllBtn").dataset.set = set;
 }
 $("searchBtn").addEventListener("click", showResults);
 $("backBtn").addEventListener("click", () => go(2));
@@ -784,14 +835,15 @@ $("results").addEventListener("click", e => {
     if (g.open) $("group-" + gi).scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
-  const b = e.target.closest("[data-idx]"); if (b) openViewer(+b.dataset.idx);
+  const b = e.target.closest("[data-idx]"); if (b) openViewer(b.dataset.set, +b.dataset.idx);
 });
-$("showAllBtn").addEventListener("click", () => openViewer(0));
+$("showAllBtn").addEventListener("click", () => openViewer($("showAllBtn").dataset.set, 0));
 
 // ---------------------------------------------------------------
 // 크게 보기 (TBM 공유 화면)
 // ---------------------------------------------------------------
-function openViewer(i) {
+function openViewer(set, i) {
+  viewList = viewSets[set];
   viewIdx = i;
   showLayer("viewer");
   renderViewer();
