@@ -226,6 +226,14 @@
   .sheet .prev .in { background: #fff; border-radius: 9px; padding: 18px 20px; display: flex; gap: 18px; align-items: flex-start; }
   .sheet .prev .tag { flex: none; border: 3px solid #f08c00; color: #e8590c; border-radius: 14px; padding: 10px 12px; font-weight: 900; font-size: 22px; line-height: 1.2; text-align: center; }
   .sheet .prev .common { font-size: 12.5px; color: #6b7280; margin-top: 10px; }
+  /* 오늘 작업방식 안전수칙 (정전: 파랑, 무정전: 주황) */
+  .sheet .msafe { margin: 18px 26px 0; border: 2px solid; border-radius: 12px; padding: 16px 20px; }
+  .sheet .msafe.tone-off { border-color: var(--off); }
+  .sheet .msafe.tone-live { border-color: var(--live); }
+  .sheet .msafe h4 { margin: 0 0 10px; font-size: 16px; font-weight: 800; color: inherit; }
+  .sheet .msafe ul.pts li { color: #111827; }
+  .sheet .msafe ul.pts li::before { color: inherit; }
+  .sheet .msafe .common { font-size: 12.5px; color: #6b7280; margin-top: 10px; }
   .sheet .hero .picto { flex: none; width: 76px; height: 68px; }
   .sheet .foot { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 16px 26px 22px; font-size: 13px; color: #6b7280; }
   /* 휴대폰·태블릿(손가락으로 누르는 화면)에서는 인쇄가 안 되거나 필요 없으므로 인쇄 버튼을 숨긴다 */
@@ -444,7 +452,7 @@ function save() {
 const showDate = () => $("today").textContent = new Date().toLocaleDateString("ko-KR", { month: "long", day: "numeric", weekday: "short" });
 showDate();
 $("sampleNotice").classList.toggle("hidden", !DATA_INFO.sample);
-$("methodDesc").textContent = `선택 사항이에요. ${METHODS.map(m => m.label).join(" 또는 ")}을 고르면 같은 방식의 사례를 먼저 보여줍니다.`;
+$("methodDesc").textContent = `선택 사항이에요. ${METHODS.map(m => m.label).join(" 또는 ")}을 고르면 교육자료에 그 방식의 안전수칙을 함께 보여줍니다.`;
 
 // ---------------------------------------------------------------
 // 화면 조각 (여러 곳에서 같이 쓰는 마크업)
@@ -635,7 +643,7 @@ $("taskList").addEventListener("click", e => {
 function renderMethod() {
   $("methodList").innerHTML = listOrEmpty(selected.map(s => rowHTML(taskNameHTML(s.key),
     `<button class="pill ${toneClass(s.method)}" data-method="${s.key}">${s.method ? METHOD[s.method].label : "선택 안 함"} ▾</button>`)), "");
-  $("methodHint").textContent = selected.some(s => s.method) ? "작업방식이 같은 사례를 먼저 보여줍니다." : "";
+  $("methodHint").textContent = selected.some(s => s.method) ? "교육자료에 고른 작업방식의 안전수칙(검전·접지, 절연·접근거리 등)이 함께 나옵니다." : "";
 
   const names = equipSel.map(k => isCustom(k) ? `기타: ${equipEtc}` : EQUIP[k].name);
   $("equipList").innerHTML = names.length
@@ -906,8 +914,22 @@ const PICTO = {
 const pictoSVG = type => `<svg class="picto" viewBox="0 0 100 90" role="img" aria-label="${type} 재해">
   <path d="M50 6 L95 85 H5Z" fill="#ffd23f" stroke="#111" stroke-width="6" stroke-linejoin="round"/>
   <g fill="#111" stroke="#111">${PICTO[type] || PICTO["기타"]}</g></svg>`;
+// 이 사례에 맞는 오늘 작업방식: 사례가 속한 작업의 방식 → (장비 사례처럼 작업이 없으면) 고른 방식이 하나뿐일 때 그 방식
+function todayMethod(method) {
+  if (method) return method;
+  const ms = [...new Set(selected.map(s => s.method).filter(Boolean))];
+  return ms.length === 1 ? ms[0] : null;
+}
+// 작업방식별 안전수칙 (data.js의 METHOD_SAFETY). 방식을 고르지 않았으면 표시하지 않음
+function methodSafetyHTML(m) {
+  const list = m && typeof METHOD_SAFETY === "object" ? METHOD_SAFETY[m] : null;
+  if (!list) return "";
+  return `<section class="msafe ${toneClass(m)}"><h4>오늘 작업방식 · ${METHOD[m].label} 안전수칙</h4>
+    <ul class="pts">${list.map(x => pointHTML(escapeHTML(x))).join("")}</ul>
+    <div class="common">※ 현장 작업지침·작업허가서 내용이 있으면 그 내용이 우선합니다</div></section>`;
+}
 function renderViewer() {
-  const { c, label } = viewList[viewIdx];
+  const { c, label, method } = viewList[viewIdx];
   $("vPos").textContent = `${viewIdx + 1} / ${viewList.length}  ·  ${label}`;
   $("vBody").innerHTML = `
     <article class="sheet">
@@ -929,6 +951,7 @@ function renderViewer() {
         <div><ul class="pts">${c.prevention.map(pointHTML).join("")}</ul>
           ${c.preventionNote ? `<div class="common">※ ${c.preventionNote}</div>` : ""}</div>
       </div></section>
+      ${methodSafetyHTML(todayMethod(method))}
       <div class="foot"><span>${c.source ? `출처: 안전보건공단 ${c.source}` : ""}</span><span>${c.info.victim ? `피재자: ${c.info.victim}` : ""}</span></div>
     </article>`;
   $("vBody").scrollTop = 0;
