@@ -378,7 +378,7 @@ const TIPS_BY_KEY = typeof TIPS === "object" ? TIPS : {};      // 사고 상황�
 function preventionOf(c, method) {
   if (c.prevention) return { prevention: c.prevention.map(escapeHTML), preventionNote: "" };
   const common = PREVENTION_BY_TYPE[c.type] || PREVENTION_BY_TYPE["기타"] || [];
-  const byMethod = k => (k === "live" && method && TIPS_BY_KEY[`live_${method}`] ? `live_${method}` : k);
+  const byMethod = k => (TIPS_BY_KEY[`${k}_${method}`] ? `${k}_${method}` : k);   // 방식별 수칙(live_무정전 …)이 있으면 그것
   const keys = (c.tips || []).filter(k => TIPS_BY_KEY[k]).slice(0, 2).map(byMethod);
   if (!keys.length) return { prevention: common.map(escapeHTML), preventionNote: `${escapeHTML(c.type || "")} 재해 공통 예방수칙` };
   const list = keys.length === 1 ? TIPS_BY_KEY[keys[0]] : keys.flatMap(k => TIPS_BY_KEY[k].slice(0, 2));
@@ -400,7 +400,7 @@ const ALL_CASES = CASES.map(c => ({
   info: { date: escapeHTML(c.info?.date || ""), place: escapeHTML(c.info?.place || ""), victim: escapeHTML(c.info?.victim || "") },
   industry: escapeHTML(c.industry || ""),
   causes: (c.causes || []).map(escapeHTML),
-  ...preventionOf(c),
+  raw: c,                                              // 원본 (예방수칙은 크게 보기에서 작업방식과 함께 고름)
   source: escapeHTML(c.source || ""),
   ymd: c.ymd || 0,                                     // 정렬용 날짜 (YYYYMMDD)
   year: c.ymd ? Math.floor(c.ymd / 10000) : null,
@@ -933,8 +933,7 @@ function methodSafetyHTML(m) {
 function renderViewer() {
   const { c: base, label, method } = viewList[viewIdx];
   const m = todayMethod(method);
-  // 원문 대책이 없는 감전 사례는 오늘 작업방식(정전·무정전)에 맞는 감전 수칙으로 바꿔 보여준다
-  const c = m && base.preventionNote && (base.tips || []).includes("live") ? { ...base, ...preventionOf({ type: base.type, tips: base.tips }, m) } : base;
+  const c = { ...base, ...preventionOf(base.raw, m) };   // 예방수칙은 오늘 작업방식에 맞춰 (감전 → 정전·무정전 수칙)
   $("vPos").textContent = `${viewIdx + 1} / ${viewList.length}  ·  ${label}`;
   $("vBody").innerHTML = `
     <article class="sheet">

@@ -145,7 +145,7 @@ function industryOf(r) {
 }
 
 // 이 날짜 이후에 일어난 사고만 앱에 넣는다 (바꾸려면 숫자만 고치면 됨, 예: 20150101)
-const MIN_YMD = 20200101;
+const MIN_YMD = 20200100;   // YYYYMM00(일자 모름)도 포함되도록 00
 let tooOld = 0;
 
 // 정렬용 날짜(YYYYMMDD 숫자): 본문의 발생일 → 없으면 게시번호 앞 8자리(게시일)
@@ -155,7 +155,8 @@ function dateKey(date, no) {
   if (m) {
     let y = +m[2];
     if (y < 100) y += y < 50 ? 2000 : 1900;
-    const mo = Math.min(+m[3] || 1, 12), d = Math.min(+m[4] || 1, 31) || 1;
+    // 일자를 모르면("2025. 3. 00.", "2025. 3.") 0으로 둔다 → YYYYMM00 (정렬은 그 달 맨 앞)
+    const mo = Math.min(+m[3] || 1, 12), d = Math.min(+m[4] || 0, 31);
     if (y >= 1980 && y <= 2100) return y * 10000 + mo * 100 + d;
   }
   const p = String(no).match(/^(\d{8})/);
@@ -428,31 +429,49 @@ for (const r of raw) {
 
 // ---------------------------------------------------------------
 // 3-2. 중복 합치기: 같은 사고가 국내재해사례와 사고사망 속보에 각각 올라온 경우
-//   장소가 같고 발생 연·월이 같으며, 두 쪽 모두 일자를 알면 3일 이내일 때 같은 사고로 본다
+//   1) 원문 발생일이 있고 장소·발생 연월이 같다 (발생일이 없으면 ymd가 게시일이라 비교하지 않음)
+//   2) 두 쪽 모두 일자를 알면 3일 이내
+//   3) 제목·개요에 같은 상황 단어(굴착기·크레인·감전 …)가 있거나 재해유형이 같다
+//   후보가 여럿이면 일자가 가장 가까운 것 하나만 합친다
 //   → 내용이 더 자세한 국내재해사례를 남기고, 사망 여부·정확한 날짜는 속보에서 가져온다
 // ---------------------------------------------------------------
 const merged = [];
+const mergedAway = new Set();     // 합쳐져서 빠진 속보 id
 {
-  // 원문 날짜가 "2025. 3. 00."처럼 일자를 모르면 ymd는 1일로 저장되므로 0(모름)으로 본다
-  const ym = c => Math.floor(c.ymd / 100), day = c => (!c.info.date || /\b0?0\s*\.?\s*$/.test(c.info.date) ? 0 : c.ymd % 100);
-  const used = new Set();
-  for (const c of out.filter(x => x.source === "국내재해사례")) {
-    if (!c.info.place || !c.ymd) continue;
-    const d = out.find(x => x.source === "사고사망 속보" && !used.has(x.id) && x.info.place === c.info.place
-      && ym(x) === ym(c) && (!day(c) || !day(x) || Math.abs(day(x) - day(c)) <= 3));
+  const day = c => c.ymd % 100;                                       // 0 = 일자 모름 (dateKey)
+  const keyOf = c => `${c.info.place}|${Math.floor(c.ymd / 100)}`;    // 장소|연월
+  const situations = c => new Set(TIP_RULES.filter(([, re]) => re.test(`${c.title} ${c.brief}`)).map(([k]) => k));
+  const alike = (c, d) => c.type === d.type || [...situations(c)].some(k => situations(d).has(k));
+  const gap = (c, d) => (day(c) && day(d) ? Math.abs(day(c) - day(d)) : 15);   // 일자 모르면 중간값
+  const canMerge = c => c.info.place && c.info.date && c.ymd;
+  const deaths = new Map();                                           // 장소|연월 → 속보 사례들
+  for (const d of out) if (d.source === "사고사망 속보" && canMerge(d)) {
+    const k = keyOf(d);
+    deaths.set(k, [...(deaths.get(k) || []), d]);
+  }
+  for (const c of out) {
+    if (c.source !== "국내재해사례" || !canMerge(c)) continue;
+    const d = (deaths.get(keyOf(c)) || [])
+      .filter(x => !mergedAway.has(x.id) && (!day(c) || !day(x) || gap(c, x) <= 3) && alike(c, x))
+      .sort((a, b) => gap(c, a) - gap(c, b))[0];
     if (!d) continue;
-    used.add(d.id);
+    mergedAway.add(d.id);
     merged.push(`${c.title}  ⇐  ${d.title}`);
     if (d.result === "사망") c.result = "사망";
     if (!day(c) && day(d)) { c.ymd = d.ymd; c.info = { ...c.info, date: d.info.date }; }
-    c.tasks = [...new Set([...c.tasks, ...d.tasks])];
-    c.equip = [...new Set([...c.equip, ...d.equip])];
+    for (const k of ["tasks", "equip"]) c[k] = [...new Set([...c[k], ...d[k]])];
     c.similar = c.similar && d.similar ? true : null;
     c.method = c.method || d.method;
     if (!c.brief) c.brief = d.brief;
     c.source = "국내재해사례 · 사고사망 속보";
   }
-  for (let i = out.length - 1; i >= 0; i--) if (used.has(out[i].id)) out.splice(i, 1);
+  out.splice(0, out.length, ...out.filter(x => !mergedAway.has(x.id)));
+}
+// 확인용 목록도 합친 뒤 기준으로: 빠진 속보 행은 빼고, 합쳐진 사례는 합친 내용으로 바꾼다
+{
+  const byId = new Map(out.map(c => [c.id, c]));
+  review.splice(0, review.length, ...review.filter(x => !mergedAway.has(x.id))
+    .map(x => (byId.has(x.id) ? { ...byId.get(x.id), why: x.why } : x)));
 }
 
 // ---------------------------------------------------------------
