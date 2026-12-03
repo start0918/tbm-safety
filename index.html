@@ -344,8 +344,8 @@
   </div>
 </div>
 
-<script src="data.js?v=b47c54f8"></script>
-<script src="cases.js?v=85c0fabf"></script>  <!-- 실제 사례 (샘플로 보려면 cases.sample.js) -->
+<script src="data.js"></script>
+<script src="cases.js"></script>  <!-- 실제 사례 (샘플로 보려면 cases.sample.js) -->
 <script>
 // ---------------------------------------------------------------
 // 데이터 준비 (data.js를 한 번만 읽어 화면에서 쓰기 좋은 모양으로 정리)
@@ -363,6 +363,17 @@ const escapeHTML = t => String(t).replace(/[&<>"']/g, ch => ESC[ch]);
 
 // 재해유형별 공통 예방수칙 (cases.js에 한 번만 들어 있음. 샘플 데이터에는 없음)
 const PREVENTION_BY_TYPE = typeof PREVENTION === "object" ? PREVENTION : {};
+const TIPS_BY_KEY = typeof TIPS === "object" ? TIPS : {};      // 사고 상황별 예방수칙 (고소작업대·크레인·굴착 …)
+// 예방대책 고르기: 원문 대책 → 사고 상황별 수칙(1가지 상황이면 3줄, 2가지면 2줄씩) → 재해유형 공통 수칙
+// preventionNote: 교육자료 아래에 붙는 출처 안내 (원문 대책이면 빈 값)
+function preventionOf(c) {
+  if (c.prevention) return { prevention: c.prevention.map(escapeHTML), preventionNote: "" };
+  const common = PREVENTION_BY_TYPE[c.type] || PREVENTION_BY_TYPE["기타"] || [];
+  const keys = (c.tips || []).filter(k => TIPS_BY_KEY[k]).slice(0, 2);
+  if (!keys.length) return { prevention: common.map(escapeHTML), preventionNote: `${escapeHTML(c.type || "")} 재해 공통 예방수칙` };
+  const list = keys.length === 1 ? TIPS_BY_KEY[keys[0]] : keys.flatMap(k => TIPS_BY_KEY[k].slice(0, 2));
+  return { prevention: [...new Set(list.filter(Boolean))].map(escapeHTML), preventionNote: "사고 내용(장비·작업)에 맞춘 예방수칙 · 원문 대책 아님" };
+}
 
 // 사례 데이터를 한 가지 모양으로 맞춘다: 빈 값은 기본값으로, 글자는 화면에 안전하게(이스케이프)
 const ALL_CASES = CASES.map(c => ({
@@ -379,8 +390,7 @@ const ALL_CASES = CASES.map(c => ({
   info: { date: escapeHTML(c.info?.date || ""), place: escapeHTML(c.info?.place || ""), victim: escapeHTML(c.info?.victim || "") },
   industry: escapeHTML(c.industry || ""),
   causes: (c.causes || []).map(escapeHTML),
-  prevention: (c.prevention || PREVENTION_BY_TYPE[c.type] || PREVENTION_BY_TYPE["기타"] || []).map(escapeHTML),
-  preventionCommon: !c.prevention,                     // 원문 대책이 없으면 재해유형별 공통 수칙
+  ...preventionOf(c),
   source: escapeHTML(c.source || ""),
   ymd: c.ymd || 0,                                     // 정렬용 날짜 (YYYYMMDD)
   year: c.ymd ? Math.floor(c.ymd / 10000) : null,
@@ -855,11 +865,15 @@ const pointHTML = x => {
   return rest.length ? `<li><b>${head}</b>${rest.map(d => `<span class="d">${d}</span>`).join("")}</li>` : `<li>${x}</li>`;
 };
 // 개요 문장의 결과 부분("… 중 롤러에 끼임")을 굵게 강조
+// 문장 끝의 "(사망 1명)" 같은 괄호는 강조에서 뺀다. 마지막 연결어("~중", "~하여", "~져" …) 뒤 중
+// 너무 길지 않은(60자 이하) 부분을 고른다: 뒤에서부터 찾아 결과 부분만 칠해지게
 function emphasize(t) {
-  const m = [...t.matchAll(/(?:작업\s*중|하던\s*중|도중|(?<=\s)중|하다가|하다|(?:피?재해자|근로자|작업자)(?:가|는))[,\s]+/g)].pop();
-  if (!m) return t;
-  const i = m.index + m[0].length, tail = t.slice(i);
-  return tail.length >= 4 && tail.length <= 80 ? t.slice(0, i) + "<strong>" + tail + "</strong>" : t;
+  const end = t.search(/\s*\((?:사망|부상)[^)]*\)\s*$/);
+  const body = end >= 0 ? t.slice(0, end) : t, rest = end >= 0 ? t.slice(end) : "";
+  const cuts = [...body.matchAll(/(?:중|도중|하다가|하여|되어|하며|되며|지며|하면서|되면서|져|혀|려|여)[,\s]+/g)]
+    .map(m => m.index + m[0].length).reverse();
+  const i = cuts.find(i => body.length - i >= 2 && body.length - i <= 60 && !/^사망/.test(body.slice(i)));
+  return i == null ? t : body.slice(0, i) + "<strong>" + body.slice(i) + "</strong>" + rest;
 }
 // 날짜를 "'25. 11. 30." 처럼 짧게 (일자를 모르는 "00."은 뺀다)
 const shortDate = d => d.replace(/^(\d{2})(\d{2})(?=\s*[.년])/, "'$2").replace(/\s*\b00\s*\.?\s*$/, "");
@@ -913,7 +927,7 @@ function renderViewer() {
       <section class="prev"><div class="in">
         <div class="tag">예방<br>대책</div>
         <div><ul class="pts">${c.prevention.map(pointHTML).join("")}</ul>
-          ${c.preventionCommon ? `<div class="common">※ ${c.type} 재해 공통 예방수칙</div>` : ""}</div>
+          ${c.preventionNote ? `<div class="common">※ ${c.preventionNote}</div>` : ""}</div>
       </div></section>
       <div class="foot"><span>${c.source ? `출처: 안전보건공단 ${c.source}` : ""}</span><span>${c.info.victim ? `피재자: ${c.info.victim}` : ""}</span></div>
     </article>`;

@@ -1,0 +1,73 @@
+# =====================================================================
+# 재해사례 자동 갱신 + 배포
+# - 매일 새벽 4시(한국 시간): 공단 API에서 최신 사례를 받아 정리하고, 바뀐 게 있으면 cases.js를 저장(커밋)
+# - 코드를 고쳐 올렸을 때(push): API는 부르지 않고 지금 cases.js로 다시 배포
+# - Actions 화면의 "Run workflow" 버튼으로 언제든 직접 실행 가능
+# 인증키는 저장소 Settings → Secrets and variables → Actions 에 넣어 둔 값을 씁니다 (화면에 출력하지 않음)
+# =====================================================================
+name: 재해사례 자동 갱신
+
+on:
+  schedule:
+    - cron: "0 19 * * *"        # 매일 19:00 UTC = 한국 시간 새벽 4시 (GitHub 사정으로 조금 늦어질 수 있음)
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write                # 갱신된 cases.js 저장
+  pages: write                   # GitHub Pages 배포
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      TZ: Asia/Seoul
+      KOSHA_CASE_API_KEY: ${{ secrets.KOSHA_CASE_API_KEY }}
+      KOSHA_DEATH_API_KEY: ${{ secrets.KOSHA_DEATH_API_KEY }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: 공단 API에서 최신 재해사례 받아 정리
+        if: github.event_name != 'push'
+        run: |
+          node tools/fetch-raw.js
+          node tools/build-cases.js
+
+      - name: 바뀐 사례 저장
+        if: github.event_name != 'push'
+        run: |
+          if git diff --quiet -- cases.js; then
+            echo "새로 바뀐 사례가 없습니다"
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add cases.js
+            git commit -m "재해사례 자동 갱신 ($(date +%Y-%m-%d))"
+            git push
+          fi
+
+      - name: 배포 폴더 만들기 (인증키 검사 포함)
+        run: node tools/make-site.js
+
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

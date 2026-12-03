@@ -1,0 +1,16 @@
+# 인증키 — 절대 올리지 않음
+.env
+.env.*
+!.env.example
+
+# 공단 API 원본·확인용 결과 (내려받거나 다시 만들 수 있음)
+tools/raw/
+tools/out/
+
+# 배포용으로 만들어지는 폴더
+_site/
+site/
+
+# 개인 설정
+.claude/
+node_modules/
