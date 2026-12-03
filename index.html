@@ -406,6 +406,9 @@ const ALL_CASES = CASES.map(c => ({
   year: c.ymd ? Math.floor(c.ymd / 10000) : null,
 }));
 const PAGE = 10;                         // 그룹마다 처음에 보여줄 사례 수 (더 보기로 10건씩 추가)
+const EQUIP_PAGE = 5;                    // 장비 사례(참고)는 처음에 5건만
+// 장비 사례 중 전기와 닿는 사고(전선 접촉·감전 등)는 오늘 작업과 더 가까우니 맨 앞에
+const nearElec = c => c.type === "감전" || /감전|전선|전주|활선|고압/.test(c.title + c.brief);
 // 작업내용별·장비별로 사례를 미리 묶어 둔다 (검색할 때 전체를 다시 훑지 않도록)
 const groupBy = field => {
   const map = {};
@@ -472,8 +475,25 @@ const optionsHTML = (items, draft, placeholder) => `<option value="">${placehold
 }).join("");
 
 // 화면을 덮는 층(팝업, 크게 보기): 열면 뒤 화면 스크롤을 막는다
-const showLayer = id => { $(id).classList.remove("hidden"); document.body.style.overflow = "hidden"; };
-const hideLayer = id => { $(id).classList.add("hidden"); document.body.style.overflow = ""; };
+// 열 때 브라우저 기록을 하나 남겨서, 휴대폰 뒤로가기를 누르면 앱을 벗어나지 않고 이 층만 닫히게 한다
+const isOpen = id => !$(id).classList.contains("hidden");
+let skipPop = false;               // 우리가 직접 history.back()을 불렀을 때 생기는 popstate는 무시
+const showLayer = id => {
+  if (isOpen(id)) return;
+  $(id).classList.remove("hidden"); document.body.style.overflow = "hidden";
+  history.pushState({ layer: id }, "");
+};
+const hideLayer = id => {
+  if (!isOpen(id)) return;
+  $(id).classList.add("hidden"); document.body.style.overflow = "";
+  if (history.state?.layer === id) { skipPop = true; history.back(); }   // 버튼으로 닫으면 남긴 기록도 지운다
+};
+// 뒤로가기: 열린 층 중 위에 있는 것(팝업 → 크게 보기 순)을 닫는다
+window.addEventListener("popstate", () => {
+  if (skipPop) { skipPop = false; return; }
+  if (isOpen("sheetWrap")) closeSheet();
+  else if (isOpen("viewer")) closeViewer();
+});
 
 // ---------------------------------------------------------------
 // 팝업 (공통): 머리글 + 취소/확인 버튼 + 목록 빼기(×) 처리
@@ -574,7 +594,7 @@ function openMethodSheet(key) {          // key가 null이면 모든 작업에 �
         ${METHODS.map(m => `<option value="${m.key}" ${cur === m.key ? "selected" : ""}>${m.label}</option>`).join("")}
       </select>
     </div>
-    ${one && others ? `<label class="apply-all"><input type="checkbox" id="applyRest" checked> 아직 고르지 않은 작업 ${others}개에도 같이 적용</label>` : ""}`;
+    ${one && others ? `<label class="apply-all"><input type="checkbox" id="applyRest"> 아직 고르지 않은 작업 ${others}개에도 같이 적용</label>` : ""}`;
   setFoot("확인");
 }
 
@@ -753,15 +773,17 @@ function showResults() {
   // 장비 관련 사례는 위 작업에서 보여주지 않은 것만
   const take = (list = []) => sortBy(list.filter(c => !used.has(c.id)), null).map(c => (used.add(c.id), c));
   equipSel.filter(k => !isCustom(k)).forEach(k => {
-    const cases = take(CASES_BY_EQUIP[k]);
-    if (cases.length) groups.push({ kind: "equip", title: EQUIP[k].name, sub: "같은 장비로 일어난 사고", label: `장비 · ${EQUIP[k].name}`, method: null, cases });
+    const all = take(CASES_BY_EQUIP[k]);
+    const cases = [...all.filter(nearElec), ...all.filter(c => !nearElec(c))];
+    const sub = all.length > EQUIP_PAGE ? `같은 장비로 일어난 사고 · 최근 ${EQUIP_PAGE}건부터` : "같은 장비로 일어난 사고";
+    if (cases.length) groups.push({ kind: "equip", title: EQUIP[k].name, sub, label: `장비 · ${EQUIP[k].name}`, method: null, cases });
   });
   if (equipSel.some(isCustom) && equipEtc) {
     groups.push({ kind: "equip", title: escapeHTML(equipEtc), sub: "기타 장비 (직접 입력)", cases: [], noCount: true,
                   empty: "직접 입력한 장비의 재해사례 검색은 아직 준비 중입니다." });
   }
 
-  groups.forEach(g => { g.shown = Math.min(PAGE, g.cases.length); g.open = false; g.stats = groupStats(g.cases); });
+  groups.forEach(g => { g.shown = Math.min(g.kind === "equip" ? EQUIP_PAGE : PAGE, g.cases.length); g.open = false; g.stats = groupStats(g.cases); });
   resultGroups = groups;
   topPicks = pickTop(groups);
   renderResults();
