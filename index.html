@@ -765,9 +765,9 @@ function showResults() {
   renderResults();
   go(3);
 }
-// 오늘 TBM 추천: 작업마다 돌아가며 1건씩, 재해유형이 겹치지 않게 최대 3건 (작업 사례가 모자라면 장비 사례로 채움)
+// 오늘 TBM 추천: 작업마다 돌아가며 1건씩, 재해유형이 겹치지 않게 최대 5건 (작업 사례가 모자라면 장비 사례로 채움)
 // 각 항목의 사례는 이미 "작업방식 맞는 것 → 최근 사고" 순이고, 유사 공종(하수관로 등)은 전기공사 사례 뒤로 보낸다
-function pickTop(groups, n = 3) {
+function pickTop(groups, n = 5) {
   const picks = [], ids = new Set(), types = new Set();
   // once: 항목마다 1건씩만 (첫 바퀴) / ok: 넣어도 되는 사례 조건
   const fill = (gs, { once = false, ok = () => true } = {}) => {
