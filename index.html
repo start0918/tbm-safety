@@ -374,10 +374,12 @@ const PREVENTION_BY_TYPE = typeof PREVENTION === "object" ? PREVENTION : {};
 const TIPS_BY_KEY = typeof TIPS === "object" ? TIPS : {};      // 사고 상황별 예방수칙 (고소작업대·크레인·굴착 …)
 // 예방대책 고르기: 원문 대책 → 사고 상황별 수칙(1가지 상황이면 3줄, 2가지면 2줄씩) → 재해유형 공통 수칙
 // preventionNote: 교육자료 아래에 붙는 출처 안내 (원문 대책이면 빈 값)
-function preventionOf(c) {
+// method: 오늘 작업방식("정전"/"무정전"). 감전 상황(live)이면 그 방식에 맞는 감전 수칙으로 바꾼다
+function preventionOf(c, method) {
   if (c.prevention) return { prevention: c.prevention.map(escapeHTML), preventionNote: "" };
   const common = PREVENTION_BY_TYPE[c.type] || PREVENTION_BY_TYPE["기타"] || [];
-  const keys = (c.tips || []).filter(k => TIPS_BY_KEY[k]).slice(0, 2);
+  const byMethod = k => (k === "live" && method && TIPS_BY_KEY[`live_${method}`] ? `live_${method}` : k);
+  const keys = (c.tips || []).filter(k => TIPS_BY_KEY[k]).slice(0, 2).map(byMethod);
   if (!keys.length) return { prevention: common.map(escapeHTML), preventionNote: `${escapeHTML(c.type || "")} 재해 공통 예방수칙` };
   const list = keys.length === 1 ? TIPS_BY_KEY[keys[0]] : keys.flatMap(k => TIPS_BY_KEY[k].slice(0, 2));
   return { prevention: [...new Set(list.filter(Boolean))].map(escapeHTML), preventionNote: "사고 내용(장비·작업)에 맞춘 예방수칙 · 원문 대책 아님" };
@@ -929,7 +931,10 @@ function methodSafetyHTML(m) {
     <div class="common">※ 현장 작업지침·작업허가서 내용이 있으면 그 내용이 우선합니다</div></section>`;
 }
 function renderViewer() {
-  const { c, label, method } = viewList[viewIdx];
+  const { c: base, label, method } = viewList[viewIdx];
+  const m = todayMethod(method);
+  // 원문 대책이 없는 감전 사례는 오늘 작업방식(정전·무정전)에 맞는 감전 수칙으로 바꿔 보여준다
+  const c = m && base.preventionNote && (base.tips || []).includes("live") ? { ...base, ...preventionOf({ type: base.type, tips: base.tips }, m) } : base;
   $("vPos").textContent = `${viewIdx + 1} / ${viewList.length}  ·  ${label}`;
   $("vBody").innerHTML = `
     <article class="sheet">
@@ -951,7 +956,7 @@ function renderViewer() {
         <div><ul class="pts">${c.prevention.map(pointHTML).join("")}</ul>
           ${c.preventionNote ? `<div class="common">※ ${c.preventionNote}</div>` : ""}</div>
       </div></section>
-      ${methodSafetyHTML(todayMethod(method))}
+      ${methodSafetyHTML(m)}
       <div class="foot"><span>${c.source ? `출처: 안전보건공단 ${c.source}` : ""}</span><span>${c.info.victim ? `피재자: ${c.info.victim}` : ""}</span></div>
     </article>`;
   $("vBody").scrollTop = 0;

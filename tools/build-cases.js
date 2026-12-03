@@ -280,8 +280,9 @@ const PREVENTION = {
 // 앞쪽 규칙이 우선, 사례마다 최대 2가지 상황까지 앱에서 보여준다
 const TIP_RULES = [
   ["live",     /감전|활선|충전부|충전\s?전로|섬락|아크(?!\s?용접)/, [
-    "작업 전 검전기로 무전압을 직접 확인하고 단락접지를 설치한다",
-    "차단기·개폐기에 잠금장치와 '조작금지' 꼬리표를 단다",
+    // 작업방식을 모를 때 쓰는 공통 문구 (정전·무정전 어느 쪽에도 맞게). 방식별 문구는 아래 LIVE_BY_METHOD
+    "작업 전에 정전·무정전 작업방식과 작업 범위를 정하고, 정한 절차대로만 작업한다",
+    "검전기로 확인하기 전에는 모든 전선·기기를 전기가 흐르는 것으로 본다",
     "충전부 가까이에서는 절연 보호구·방호구를 착용하고 접근한계거리를 지킨다"]],
   ["confined", /맨홀|밀폐|질식|유해가스|중독|전력구|공동구|정화조/, [
     "맨홀·전력구에 들어가기 전과 작업 중에 산소·유해가스 농도를 측정한다",
@@ -324,7 +325,18 @@ const TIP_RULES = [
     "전선 가까운 나무는 정전 또는 절연 조치 후 작업한다",
     "체인톱을 쓸 때는 다리보호대·보안면을 착용한다"]],
 ];
-const TIPS = Object.fromEntries(TIP_RULES.map(([k, , tips]) => [k, tips]));
+// 감전 수칙은 오늘 작업방식에 따라 바꿔 보여준다 (앱이 "live_정전" / "live_무정전"을 찾아 씀)
+const LIVE_BY_METHOD = {
+  "live_정전": [
+    "작업 전 검전기로 무전압을 직접 확인하고 단락접지를 설치한다",
+    "차단기·개폐기에 잠금장치와 '조작금지' 꼬리표를 단다",
+    "정전 범위 밖에 남은 충전부에는 절연 방호구를 씌우고 접근한계거리를 지킨다"],
+  "live_무정전": [
+    "절연장갑·절연화 등 절연 보호구를 작업이 끝날 때까지 벗지 않는다",
+    "작업 범위 안의 충전부·접지물에 절연 방호구를 빈틈없이 씌운다",
+    "몸과 공구가 접근한계거리 안으로 들어가지 않게 감시자가 계속 확인한다"],
+};
+const TIPS = { ...Object.fromEntries(TIP_RULES.map(([k, , tips]) => [k, tips])), ...LIVE_BY_METHOD };
 // 재해유형과 바로 이어지는 상황을 앞에 둔다 (예: "맞음"이면 크레인·인양 수칙 먼저)
 const TYPE_TIPS = {
   "감전": ["live"], "아크화상": ["live"], "질식": ["confined"], "붕괴": ["trench", "crane"], "맞음": ["crane", "tree"],
@@ -415,6 +427,35 @@ for (const r of raw) {
 }
 
 // ---------------------------------------------------------------
+// 3-2. 중복 합치기: 같은 사고가 국내재해사례와 사고사망 속보에 각각 올라온 경우
+//   장소가 같고 발생 연·월이 같으며, 두 쪽 모두 일자를 알면 3일 이내일 때 같은 사고로 본다
+//   → 내용이 더 자세한 국내재해사례를 남기고, 사망 여부·정확한 날짜는 속보에서 가져온다
+// ---------------------------------------------------------------
+const merged = [];
+{
+  // 원문 날짜가 "2025. 3. 00."처럼 일자를 모르면 ymd는 1일로 저장되므로 0(모름)으로 본다
+  const ym = c => Math.floor(c.ymd / 100), day = c => (!c.info.date || /\b0?0\s*\.?\s*$/.test(c.info.date) ? 0 : c.ymd % 100);
+  const used = new Set();
+  for (const c of out.filter(x => x.source === "국내재해사례")) {
+    if (!c.info.place || !c.ymd) continue;
+    const d = out.find(x => x.source === "사고사망 속보" && !used.has(x.id) && x.info.place === c.info.place
+      && ym(x) === ym(c) && (!day(c) || !day(x) || Math.abs(day(x) - day(c)) <= 3));
+    if (!d) continue;
+    used.add(d.id);
+    merged.push(`${c.title}  ⇐  ${d.title}`);
+    if (d.result === "사망") c.result = "사망";
+    if (!day(c) && day(d)) { c.ymd = d.ymd; c.info = { ...c.info, date: d.info.date }; }
+    c.tasks = [...new Set([...c.tasks, ...d.tasks])];
+    c.equip = [...new Set([...c.equip, ...d.equip])];
+    c.similar = c.similar && d.similar ? true : null;
+    c.method = c.method || d.method;
+    if (!c.brief) c.brief = d.brief;
+    c.source = "국내재해사례 · 사고사망 속보";
+  }
+  for (let i = out.length - 1; i >= 0; i--) if (used.has(out[i].id)) out.splice(i, 1);
+}
+
+// ---------------------------------------------------------------
 // 4. 저장: cases.js (앱용) + review.csv (확인용)
 // ---------------------------------------------------------------
 const now = new Date().toLocaleString("ko-KR");
@@ -460,3 +501,4 @@ console.log("재해유형:", count(out, x => x.type));
 console.log("상황별 예방수칙:", count(out, x => (x.tips || []).length ? x.tips.slice(0, 2) : "(없음 → 유형 공통)"));
 console.log("원문 원인·대책 있음:", out.filter(x => x.prevention).length, "/ 원인만:", out.filter(x => x.causes.length).length);
 console.log("사망:", out.filter(x => x.result === "사망").length);
+console.log(`중복 합침 ${merged.length}건:\n  ` + merged.join("\n  "));
